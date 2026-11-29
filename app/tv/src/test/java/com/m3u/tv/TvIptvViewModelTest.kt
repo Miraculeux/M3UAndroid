@@ -10,6 +10,7 @@ import androidx.media3.common.Tracks
 import com.m3u.data.database.model.Channel
 import com.m3u.data.database.model.Playlist
 import com.m3u.data.repository.playlist.BundledIptvRepository
+import com.m3u.data.repository.playlist.IptvChannelList
 import com.m3u.data.repository.playlist.IptvQuality
 import com.m3u.data.service.MediaCommand
 import com.m3u.data.service.PlayerManager
@@ -59,7 +60,7 @@ class TvIptvViewModelTest {
     fun `Favorite is the default and uses the requested order in every quality mode`() = runTest {
         val titles = listOf(
             "CCTV1", "CCTV2", "CCTV3", "CCTV4", "CCTV5", "CCTV5+", "CCTV6", "CCTV8",
-            "CCTV9", "CCTV10", "CCTV11", "CCTV12", "CCTV13", "CCTV16",
+            "CCTV9", "CCTV10", "CCTV11", "CCTV12", "CCTV13", "CCTV16", "CCTV4K",
             "江苏卫视", "浙江卫视", "东方卫视", "北京卫视", "湖南卫视",
         )
         val entries = (titles.reversed() + "CCTV7").mapIndexed { index, title ->
@@ -169,10 +170,10 @@ class TvIptvViewModelTest {
     }
 
     @Test
-    fun `bundled assets provide exactly nineteen favorites and 140 television channels per quality`() {
+    fun `bundled assets provide exactly twenty favorites and 140 television channels per quality`() {
         val expected = listOf(
             "CCTV1", "CCTV2", "CCTV3", "CCTV4", "CCTV5", "CCTV5+", "CCTV6", "CCTV8",
-            "CCTV9", "CCTV10", "CCTV11", "CCTV12", "CCTV13", "CCTV16",
+            "CCTV9", "CCTV10", "CCTV11", "CCTV12", "CCTV13", "CCTV16", "CCTV4K",
             "江苏卫视", "浙江卫视", "东方卫视", "北京卫视", "湖南卫视",
         )
         for (quality in IptvQuality.entries) {
@@ -181,7 +182,8 @@ class TvIptvViewModelTest {
             val television = metadata.filterNot { it.contains("group-title=\"广播\"") }
                 .mapIndexed { index, line -> channels.first().copy(id = index + 1, title = line.substringAfterLast(',')) }
             assertEquals(140, television.size)
-            assertEquals(expected, TvIptvTab.Favorite.channelsFrom(television).map(Channel::title))
+            val favorites = checkNotNull(javaClass.classLoader?.getResource("favorites.txt")).readText().lines()
+            assertEquals(expected, TvIptvTab.Favorite.channelsFrom(television, favorites).map(Channel::title))
         }
     }
 
@@ -814,12 +816,12 @@ class TvIptvViewModelTest {
         for (title in listOf("CCTV1", "CCTV13", "CCTV4K")) {
             assertEquals(url(hd, title), url(uhd, title))
         }
-        for (lines in listOf(hd, low)) {
+        assertEquals("http://192.168.50.11:8888/rtp/239.49.8.20:9618", url(hd, "浙江卫视"))
+        assertEquals("http://192.168.50.11:8888/rtp/239.49.8.16:9602", url(hd, "江苏卫视"))
+        for (lines in listOf(low, uhd)) {
             assertEquals("http://192.168.50.11:8888/rtp/239.49.1.63:8000", url(lines, "浙江卫视"))
+            assertEquals("http://192.168.50.11:8888/rtp/239.49.8.38:8000", url(lines, "江苏卫视"))
         }
-        assertEquals("http://192.168.50.11:8888/rtp/239.49.1.64:8000", url(uhd, "浙江卫视"))
-        assertEquals("http://192.168.50.11:8888/rtp/239.49.1.61:8000", url(low, "江苏卫视"))
-        assertEquals("http://192.168.50.11:8888/rtp/239.49.1.62:8000", url(uhd, "江苏卫视"))
         assertEquals("http://192.168.50.11:8888/rtp/239.49.8.19:9614", url(hd, "CCTV1"))
         assertEquals("http://192.168.50.11:8888/rtp/239.49.8.75:8000", url(hd, "CCTV5"))
         assertEquals("http://192.168.50.11:8888/rtp/239.49.8.109:8000", url(hd, "CCTV13"))
@@ -923,6 +925,24 @@ class TvIptvViewModelTest {
         return viewModel
     }
 
+    @Test
+    fun `manual update applies configured favorites and failure keeps the last list usable`() = runTest {
+        val repository = FakeBundledIptvRepository { channels }
+        val viewModel = startOnGrid(repository, FakePlayerManager())
+        repository.favoriteTitles = listOf("CCTV2")
+        viewModel.updatePlaylist()
+        runCurrent()
+        viewModel.selectTab(TvIptvTab.Favorite)
+        assertEquals(true, viewModel.state.value.updateSucceeded)
+        assertEquals(listOf("CCTV2"), viewModel.state.value.channels.map(Channel::title))
+        repository.rejectUpdate = true
+        viewModel.updatePlaylist()
+        runCurrent()
+        assertEquals(false, viewModel.state.value.updateSucceeded)
+        assertFalse(viewModel.state.value.loadFailed)
+        assertEquals(listOf("CCTV2"), viewModel.state.value.channels.map(Channel::title))
+    }
+
     private class FakeBundledIptvRepository(
         private val channels: suspend () -> List<Channel>,
     ) : BundledIptvRepository {
@@ -935,16 +955,21 @@ class TvIptvViewModelTest {
         var saveChannelGate: CompletableDeferred<Unit>? = null
         val loadedModes = mutableListOf<IptvQuality>()
 
-        override suspend fun load(quality: IptvQuality): List<Channel> {
+        var favoriteTitles = checkNotNull(javaClass.classLoader?.getResource("favorites.txt"))
+            .readText().lines().filter(String::isNotBlank)
+        var rejectUpdate = false
+
+        override suspend fun load(quality: IptvQuality, update: Boolean): IptvChannelList {
             loadedModes += quality
+            if (update && rejectUpdate) throw IOException("Server unavailable")
             if (quality != IptvQuality.HD && fail4kLoading) throw IOException("4K playlist unavailable")
-            return channels().map { channel ->
+            return IptvChannelList(channels().map { channel ->
                 when (quality) {
                     IptvQuality.HD -> channel
                     IptvQuality.UHD_LOW -> channel.copy(id = channel.id + 200, url = channel.url + "/4k-low")
                     IptvQuality.UHD_HIGH -> channel.copy(id = channel.id + 100, url = channel.url + "/4k")
                 }
-            }
+            }, favoriteTitles)
         }
 
         override suspend fun getQuality(): IptvQuality = savedQuality

@@ -127,6 +127,7 @@ fun App(viewModel: TvIptvViewModel = hiltViewModel()) {
                     onFocus = viewModel::focusChannel,
                     onPlay = viewModel::play,
                     onRetry = viewModel::loadPlaylist,
+                    onUpdate = viewModel::updatePlaylist,
                     onQuality = viewModel::setQuality,
                     onTab = viewModel::selectTab,
                 )

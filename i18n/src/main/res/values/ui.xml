@@ -10,6 +10,9 @@
     <string name="tv_home_title">M3U TV</string>
     <string name="tv_iptv_title">IPTV channels</string>
     <string name="tv_iptv_tab_favorite">Favorite</string>
+    <string name="tv_iptv_update">Update channel lists</string>
+    <string name="tv_iptv_updated">Channel lists and favorites updated for all three qualities.</string>
+    <string name="tv_iptv_update_failed">Update failed. Check the playlist server. Your local configuration was kept.</string>
     <string name="tv_iptv_tab_all">All</string>
     <string name="tv_iptv_tab_empty">No channels in this tab.</string>
     <string name="tv_iptv_channel_label">%1$d. %2$s · %3$s</string>

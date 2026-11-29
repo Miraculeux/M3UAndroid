@@ -10,6 +10,8 @@ import com.m3u.data.database.model.Channel
 import com.m3u.data.repository.channel.ChannelRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.IOException
+import java.util.zip.ZipFile
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -17,8 +19,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+data class IptvChannelList(val channels: List<Channel>, val favoriteTitles: List<String>) {
+    val television get() = channels.filterNot { isRadio(it.title, it.category) }
+}
+
 interface BundledIptvRepository {
-    suspend fun load(quality: IptvQuality): List<Channel>
+    suspend fun load(quality: IptvQuality, update: Boolean = false): IptvChannelList
     suspend fun getQuality(): IptvQuality
     suspend fun setQuality(value: IptvQuality)
     suspend fun getLastChannelTitle(): String?
@@ -54,29 +60,39 @@ internal class BundledIptvRepositoryImpl @Inject constructor(
         settings.edit { it[lastChannelKey] = value }
     }
 
-    override suspend fun load(quality: IptvQuality): List<Channel> = withContext(Dispatchers.IO) {
+    override suspend fun load(quality: IptvQuality, update: Boolean): IptvChannelList = withContext(Dispatchers.IO) {
         loadMutex.withLock {
-            val file = File(context.filesDir, "bundled-iptv.m3u")
-            context.assets.open(quality.assetName).use { input ->
-                file.outputStream().use { output -> input.copyTo(output) }
+            val saved = File(context.filesDir, IptvConfig.ARCHIVE)
+            val staging = if (update) File.createTempFile("iptv-", ".zip", context.filesDir) else null
+            try {
+                if (staging != null) IptvConfig.download(staging)
+                val archive = staging ?: saved.takeIf { it.exists() }
+                val result = archive?.let { ZipFile(it).use { zip ->
+                    if (update) IptvConfig.validate(zip)
+                    importChannels(quality) { name -> IptvConfig.read(zip, name) }
+                } } ?: importChannels(quality) { name -> context.assets.open(name).use { it.readBytes() } }
+                if (staging != null && !staging.renameTo(saved)) throw IOException("Cannot save IPTV update")
+                result
+            } finally {
+                staging?.delete()
             }
-            val url = Uri.fromFile(file).toString()
-            playlistRepository.m3uOrThrow(title = "IPTV", url = url)
-            val channelsByUrl = channelRepository.getByPlaylistUrl(url).associateBy(Channel::url)
-            // Database IDs can survive imports; channel numbers follow the bundled file instead.
-            file.useLines { lines ->
-                lines.map(String::trim)
-                    .filter { it.isNotEmpty() && !it.startsWith("#") }
-                    .map { channelUrl ->
-                        checkNotNull(channelsByUrl[channelUrl]) {
-                            "A bundled IPTV channel was not imported: $channelUrl"
-                        }
-                    }
-                    .toList()
-            }
-                .also { channels ->
-                    check(channels.isNotEmpty()) { "The bundled IPTV playlist has no channels" }
-                }
         }
+    }
+
+    private suspend fun importChannels(quality: IptvQuality, read: (String) -> ByteArray): IptvChannelList {
+        val favorites = IptvConfig.favoriteTitles(read(IptvConfig.FAVORITES))
+        val file = File(context.filesDir, "bundled-iptv.m3u")
+        file.writeBytes(read(quality.assetName))
+        val url = Uri.fromFile(file).toString()
+        playlistRepository.m3uOrThrow(title = "IPTV", url = url)
+        val channelsByUrl = channelRepository.getByPlaylistUrl(url).associateBy(Channel::url)
+        // Database IDs can survive imports; channel numbers follow the configured file instead.
+        val channels = file.useLines { lines ->
+            lines.map(String::trim)
+                .filter { it.isNotEmpty() && !it.startsWith("#") }
+                .map { checkNotNull(channelsByUrl[it]) { "An IPTV channel was not imported: $it" } }
+                .toList()
+        }
+        return IptvChannelList(channels, favorites)
     }
 }

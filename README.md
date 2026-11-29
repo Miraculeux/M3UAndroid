@@ -104,7 +104,7 @@ present. Before working with the excluded files, fetch the full working tree wit
 
 ## Simplified IPTV TV build
 
-The TV app imports its channels from
+By default the TV app imports its channels from
 [`app/tv/src/main/assets/iptv.m3u`](app/tv/src/main/assets/iptv.m3u) (1080P preferred)
 or [`app/tv/src/main/assets/iptv-4k-low.m3u`](app/tv/src/main/assets/iptv-4k-low.m3u)
 (4K low bitrate), or
@@ -122,8 +122,8 @@ satellite channels, and the remaining local/specialty channels follow.
 Radio channels are excluded in the TV app for all quality modes, without editing
 the playlist files. The grid defaults to **Favorite**, in this order: CCTV1,
 CCTV2, CCTV3, CCTV4, CCTV5, CCTV5+, CCTV6, CCTV8, CCTV9, CCTV10, CCTV11,
-CCTV12, CCTV13, CCTV16, 江苏卫视, 浙江卫视, 东方卫视, 北京卫视, 湖南卫视
-(19 channels total). **All** shows the remaining 140 television channels in
+CCTV12, CCTV13, CCTV16, CCTV4K, 江苏卫视, 浙江卫视, 东方卫视, 北京卫视, 湖南卫视
+(20 channels total). **All** shows the 140 television channels in
 playlist order, including those in Favorite. Use DPad Up from the first grid
 row to reach the tabs, Left/Right to choose, and OK to switch.
 Back from any focused channel moves focus to the selected tab at the top
@@ -134,9 +134,32 @@ Numbers are the one-based positions in the selected tab, not database IDs, and
 are displayed prominently on every grid card. Numeric selection and Up/Down
 channel switching use that same tab order and wrap within it. The selected tab
 survives playback, quality changes, and activity recreation; a new app session
-defaults to Favorite. No playlist URL, import action, editable favorites menu,
-settings page, extension setup, or phone pairing is exposed in this TV UI.
+defaults to Favorite. No editable server URL or per-channel favorites menu is exposed.
 The phone app is unchanged.
+
+### Manually update the TV configuration over the LAN
+
+The three M3U files above determine **All** and its order. Edit
+[`favorites.txt`](app/tv/src/main/assets/favorites.txt) for **Favorite** (one title
+per line, in display order; unmatched titles are omitted for that quality).
+These same four UTF-8 files are both the APK defaults and the server's input.
+
+On the Mac at `192.168.50.11`, from the checkout run:
+
+```sh
+./scripts/iptv-service.sh start
+./scripts/iptv-service.sh stop
+```
+
+`start` publishes one snapshot at `http://192.168.50.11:47863/iptv-v1.zip`;
+run it again after editing to republish without rebuilding the APK.
+On the TV press Back from playback to reach the channel grid, then select
+**Update channel lists**. Only this action contacts the configuration server.
+The app validates all qualities and saves the snapshot in private storage;
+a failed download leaves the previous configuration in place. The Mac can
+stop serving the configuration afterward. Video stream servers must still be
+reachable. Reserve this IP on the router, allow the port on the trusted LAN,
+and do not forward this unauthenticated HTTP service to the internet.
 
 On launch, the app reads the saved quality preference and last played channel,
 then goes directly to live playback without displaying the channel grid. A
@@ -184,20 +207,13 @@ previously focused channel by name even when its database ID changes. Loading
 or saving errors show the retry UI and do not report the preference as changed.
 The button is available only on the grid, not during playback.
 
-Current probe evidence confirms separate 1080P/4K choices for CCTV16, 江苏卫视,
-and 四川卫视. 湖南卫视 and several other satellite channels only had verified
-4K sources; their other original addresses timed out. They therefore use the
-low-bitrate 4K source in 1080P mode until working lower-resolution sources
-are supplied. The 1080P-preferred list has eight such 4K channels; each
-4K list has eleven. Some channels, such as CCTV16, have only one verified
-4K source and therefore use the same source in both 4K modes.
-
-Zhejiang satellite (channel 23) now uses `239.49.1.63:8000` in 1080P and
-4K-low modes: verified 3840×2160 HEVC, 25fps, approximately 30 Mbps.
-4K-high explicitly selects `239.49.1.64:8000`: 3840×2160 HEVC, 50fps,
-approximately 38 Mbps. Across 20s, 12s, and 30s samples, the low source had
-no TS continuity errors; the high source had 117, 50, and 109 respectively.
-The `239.49.8.139:6000` candidate still returned no media.
+For overlapping channels, multicast IPs and ports follow the
+[Jiangsu Telecom playlist](https://github.com/nczyw/iptv/blob/main/江苏电信IPTV.m3u)
+as checked on 2026-11-29, through the existing LAN UDPxy proxy. Upstream HD
+entries are used in 1080P mode; where upstream lists a single 4K source, both
+4K tiers use it. These listings supersede older probe selections and do not
+establish that every source is currently reachable. Local-only channels retain
+their addresses and numbers.
 The 2026-10-10 retest covered 30 duplicate channel names and 71 candidate URLs:
 all were sampled for 20s with up to two test streams and again serially for
 12s (unavailable addresses terminated earlier); 32 playable competing sources
@@ -243,10 +259,9 @@ service at `192.168.50.11:8888` and a reachable LAN connection. The two retained
 external HTTP/HTTPS streams require Internet access. Probing is a point-in-time
 check, not automatic runtime source failover; unique channels without a verified
 working source remain in the list and report playback errors when unavailable.
-To update channels or change the Mac IP, update both bundled M3Us while retaining
-identical name/order mappings and rebuild the
-TV APK. Merely editing the original file on the Mac does not update an installed
-APK.
+To update channels, edit the three quality files, republish and manually update
+on the TV as described above. Only changing the configuration server address
+itself requires rebuilding the app.
 
 Validate the TV build:
 

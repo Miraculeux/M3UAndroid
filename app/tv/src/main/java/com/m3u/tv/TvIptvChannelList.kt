@@ -57,6 +57,7 @@ fun TvIptvChannelList(
     onFocus: (Channel) -> Unit,
     onPlay: (Channel) -> Unit,
     onRetry: () -> Unit,
+    onUpdate: () -> Unit,
     onQuality: (IptvQuality) -> Unit,
     onTab: (TvIptvTab) -> Unit,
 ) {
@@ -113,6 +114,13 @@ fun TvIptvChannelList(
                 )
             }
             TvActionButton(
+                text = stringResource(string.tv_iptv_update),
+                icon = Icons.Rounded.Refresh,
+                onClick = onUpdate,
+                enabled = !state.loading,
+                modifier = Modifier.focusProperties { down = selectedTabFocusRequester },
+            )
+            TvActionButton(
                 text = stringResource(
                     when (state.quality) {
                         IptvQuality.HD -> string.tv_iptv_quality_1080p
@@ -125,6 +133,13 @@ fun TvIptvChannelList(
                 enabled = !state.loading,
                 focusRequester = qualityFocusRequester,
                 modifier = Modifier.focusProperties { down = selectedTabFocusRequester },
+            )
+        }
+        state.updateSucceeded?.let { success ->
+            Text(
+                text = stringResource(if (success) string.tv_iptv_updated else string.tv_iptv_update_failed),
+                color = if (success) TvColors.TextPrimary else TvColors.Danger,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
         Row(

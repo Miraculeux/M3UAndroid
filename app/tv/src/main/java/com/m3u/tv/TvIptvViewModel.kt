@@ -25,26 +25,21 @@ enum class TvIptvTab {
     Favorite,
     All;
 
-    fun channelsFrom(channels: List<Channel>): List<Channel> = when (this) {
+    fun channelsFrom(channels: List<Channel>, favoriteTitles: List<String>): List<Channel> = when (this) {
         Favorite -> favoriteTitles.mapNotNull { title ->
             channels.firstOrNull { it.title.trim().equals(title, ignoreCase = true) }
         }
         All -> channels
     }
 
-    private companion object {
-        val favoriteTitles = listOf(
-            "CCTV1", "CCTV2", "CCTV3", "CCTV4", "CCTV5", "CCTV5+", "CCTV6", "CCTV8",
-            "CCTV9", "CCTV10", "CCTV11", "CCTV12", "CCTV13", "CCTV16",
-            "江苏卫视", "浙江卫视", "东方卫视", "北京卫视", "湖南卫视",
-        )
-    }
 }
 
 @Immutable
 data class TvIptvUiState(
     val channels: List<Channel> = emptyList(),
     val allChannels: List<Channel> = emptyList(),
+    val favoriteTitles: List<String> = emptyList(),
+    val updateSucceeded: Boolean? = null,
     val selectedTab: TvIptvTab = TvIptvTab.Favorite,
     val loading: Boolean = true,
     val loadFailed: Boolean = false,
@@ -110,6 +105,10 @@ class TvIptvViewModel @Inject constructor(
         loadPlaylist(null)
     }
 
+    fun updatePlaylist() {
+        if (!_state.value.loading && _state.value.playingChannel == null) loadPlaylist(null, update = true)
+    }
+
     fun setQuality(value: IptvQuality) {
         val state = _state.value
         if (state.loading || state.playingChannel != null || state.quality == value) return
@@ -121,7 +120,7 @@ class TvIptvViewModel @Inject constructor(
         if (state.loading || state.playingChannel != null || state.selectedTab == tab) return
         cancelChannelNumber()
         _state.update {
-            val channels = tab.channelsFrom(it.allChannels)
+            val channels = tab.channelsFrom(it.allChannels, it.favoriteTitles)
             it.copy(
                 selectedTab = tab,
                 channels = channels,
@@ -131,11 +130,11 @@ class TvIptvViewModel @Inject constructor(
         }
     }
 
-    private fun loadPlaylist(requestedQuality: IptvQuality?) {
+    private fun loadPlaylist(requestedQuality: IptvQuality?, update: Boolean = false) {
         cancelChannelNumber()
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _state.update { it.copy(loading = true, loadFailed = false) }
+            _state.update { it.copy(loading = true, loadFailed = false, updateSucceeded = null) }
             try {
                 val quality = requestedQuality ?: bundledIptvRepository.getQuality()
                 val lastChannelTitle = if (startupPlaybackPending) {
@@ -145,12 +144,10 @@ class TvIptvViewModel @Inject constructor(
                 }
                 val previousTitle = _state.value.channels
                     .firstOrNull { it.id == _state.value.focusedChannelId }?.title
-                val allChannels = bundledIptvRepository.load(quality).filterNot {
-                    it.category.contains("广播") || it.title.contains("广播") ||
-                        it.category.trim().equals("radio", ignoreCase = true)
-                }
+                val config = bundledIptvRepository.load(quality, update)
+                val allChannels = config.television
                 check(allChannels.isNotEmpty()) { "The bundled IPTV playlist has no television channels" }
-                val channels = _state.value.selectedTab.channelsFrom(allChannels)
+                val channels = _state.value.selectedTab.channelsFrom(allChannels, config.favoriteTitles)
                 if (requestedQuality != null) bundledIptvRepository.setQuality(quality)
                 val startupChannel = if (startupPlaybackPending) {
                     allChannels.firstOrNull { it.title == lastChannelTitle } ?: allChannels.first().also {
@@ -168,6 +165,8 @@ class TvIptvViewModel @Inject constructor(
                     it.copy(
                         channels = channels,
                         allChannels = allChannels,
+                        favoriteTitles = config.favoriteTitles,
+                        updateSucceeded = true.takeIf { update },
                         loading = false,
                         restoringPlayback = false,
                         quality = quality,
@@ -182,13 +181,13 @@ class TvIptvViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: IOException) {
-                reportLoadFailure(error)
+                reportLoadFailure(error, update)
             } catch (error: IllegalArgumentException) {
-                reportLoadFailure(error)
+                reportLoadFailure(error, update)
             } catch (error: IllegalStateException) {
-                reportLoadFailure(error)
+                reportLoadFailure(error, update)
             } catch (error: SQLiteException) {
-                reportLoadFailure(error)
+                reportLoadFailure(error, update)
             }
         }
     }
@@ -307,12 +306,13 @@ class TvIptvViewModel @Inject constructor(
         super.onCleared()
     }
 
-    private fun reportLoadFailure(error: Exception) {
+    private fun reportLoadFailure(error: Exception, update: Boolean) {
         Timber.tag("TvIptvViewModel").e(error, "Unable to load the bundled IPTV playlist")
         _state.update {
             it.copy(
                 loading = false,
-                loadFailed = true,
+                loadFailed = !update || it.allChannels.isEmpty(),
+                updateSucceeded = false.takeIf { update },
                 restoringPlayback = false,
                 playingChannel = null,
             )

@@ -115,7 +115,7 @@ class TvIptvNavigationTest {
         launchOnGrid(tab = TvIptvTab.Favorite).use { scenario ->
             val favoriteLabel = context.getString(string.tv_iptv_tab_favorite)
             val allLabel = context.getString(string.tv_iptv_tab_all)
-            val count = context.resources.getQuantityString(plurals.tv_channel_count, 19, 19)
+            val count = context.resources.getQuantityString(plurals.tv_channel_count, 20, 20)
             assertTrue(device.hasObject(By.text(count)))
             assertTrue(device.hasObject(By.desc(favoriteLabel).selected(true)))
             assertTrue(device.pressDPadUp())
@@ -592,7 +592,7 @@ class TvIptvNavigationTest {
             }
         }
         val closeLabel = context.getString(string.tv_action_close_player)
-        val count = context.resources.getQuantityString(plurals.tv_channel_count, 19, 19)
+        val count = context.resources.getQuantityString(plurals.tv_channel_count, 20, 20)
         ActivityScenario.launch(MainActivity::class.java).use {
             assertTrue(device.wait(Until.hasObject(By.text("CCTV1")), timeout))
             assertFalse(device.hasObject(By.text(count)))
