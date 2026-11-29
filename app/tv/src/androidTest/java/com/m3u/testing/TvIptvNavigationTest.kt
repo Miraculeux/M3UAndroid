@@ -92,7 +92,7 @@ class TvIptvNavigationTest {
     fun backFromQualityMenuExitsWithoutReturningToTab() {
         launchOnGrid(tab = TvIptvTab.Favorite).use { scenario ->
             assertTrue(device.pressDPadUp())
-            assertTrue(device.pressDPadUp())
+            assertTrue(device.pressDPadLeft())
             var quality = IptvQuality.HD
             scenario.onActivity { activity ->
                 quality = ViewModelProvider(activity)[TvIptvViewModel::class.java].state.value.quality
@@ -512,7 +512,10 @@ class TvIptvNavigationTest {
                     waitForChannelFocus(index = 1)
                     assertTrue(device.hasObject(By.desc(labels[quality.ordinal])))
                     assertTrue(device.pressDPadUp())
-                    assertTrue(device.pressDPadUp())
+                    waitForFocus(context.getString(string.tv_iptv_tab_all))
+                    assertTrue(device.pressDPadLeft())
+                    waitForFocus(context.getString(string.tv_iptv_tab_favorite))
+                    assertTrue(device.pressDPadLeft())
                     refreshAccessibilityCache()
                     assertTrue(device.wait(Until.hasObject(By.desc(labels[quality.ordinal]).focused(true)), timeout))
                     assertTrue(device.pressDPadCenter())

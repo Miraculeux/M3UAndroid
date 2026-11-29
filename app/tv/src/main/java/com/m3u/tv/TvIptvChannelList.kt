@@ -63,7 +63,9 @@ fun TvIptvChannelList(
 ) {
     val initialFocusRequester = remember { FocusRequester() }
     val selectedTabFocusRequester = remember { FocusRequester() }
-    val qualityFocusRequester = remember { FocusRequester() }
+    val headerFocus = Modifier.focusProperties {
+        if (state.channels.isNotEmpty() || state.loadFailed) down = initialFocusRequester
+    }
     var channelGridHasFocus by remember { mutableStateOf(false) }
     val inputModeManager = LocalInputModeManager.current
     val initialChannelId = remember(state.channels) {
@@ -99,7 +101,7 @@ fun TvIptvChannelList(
             .padding(horizontal = 48.dp, vertical = 32.dp),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -118,7 +120,7 @@ fun TvIptvChannelList(
                 icon = Icons.Rounded.Refresh,
                 onClick = onUpdate,
                 enabled = !state.loading,
-                modifier = Modifier.focusProperties { down = selectedTabFocusRequester },
+                modifier = headerFocus,
             )
             TvActionButton(
                 text = stringResource(
@@ -131,9 +133,41 @@ fun TvIptvChannelList(
                 icon = Icons.Rounded.Tv,
                 onClick = { onQuality(state.quality.next()) },
                 enabled = !state.loading,
-                focusRequester = qualityFocusRequester,
-                modifier = Modifier.focusProperties { down = selectedTabFocusRequester },
+                modifier = headerFocus,
             )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.selectableGroup(),
+            ) {
+                TvIptvTab.entries.forEach { tab ->
+                    val label = stringResource(
+                        when (tab) {
+                            TvIptvTab.Favorite -> string.tv_iptv_tab_favorite
+                            TvIptvTab.All -> string.tv_iptv_tab_all
+                        }
+                    )
+                    val selected = tab == state.selectedTab
+                    FocusFrame(
+                        onClick = { onTab(tab) },
+                        selected = selected,
+                        selectionState = selected,
+                        enabled = !state.loading,
+                        focusRequester = selectedTabFocusRequester.takeIf { selected },
+                        modifier = headerFocus,
+                        semanticRole = Role.Tab,
+                        semanticsLabel = label,
+                        focusedScale = 1f,
+                    ) { focused ->
+                        Text(
+                            text = label,
+                            color = if (focused || selected) TvColors.OnFocus else TvColors.TextPrimary,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
         }
         state.updateSucceeded?.let { success ->
             Text(
@@ -141,44 +175,6 @@ fun TvIptvChannelList(
                 color = if (success) TvColors.TextPrimary else TvColors.Danger,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.selectableGroup(),
-        ) {
-            TvIptvTab.entries.forEach { tab ->
-                val label = stringResource(
-                    when (tab) {
-                        TvIptvTab.Favorite -> string.tv_iptv_tab_favorite
-                        TvIptvTab.All -> string.tv_iptv_tab_all
-                    }
-                )
-                val selected = tab == state.selectedTab
-                FocusFrame(
-                    onClick = { onTab(tab) },
-                    selected = selected,
-                    selectionState = selected,
-                    enabled = !state.loading,
-                    focusRequester = selectedTabFocusRequester.takeIf { selected },
-                    modifier = Modifier.focusProperties {
-                        up = qualityFocusRequester
-                        if (state.channels.isNotEmpty() || state.loadFailed) {
-                            down = initialFocusRequester
-                        }
-                    },
-                    semanticRole = Role.Tab,
-                    semanticsLabel = label,
-                    focusedScale = 1f,
-                ) { focused ->
-                    Text(
-                        text = label,
-                        color = if (focused || selected) TvColors.OnFocus else TvColors.TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
-                    )
-                }
-            }
         }
         when {
             state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
